@@ -105,6 +105,14 @@ export default function Dashboard({ p }: { p: Peitho }) {
         </span>
       </header>
 
+      {p.ads.every((a) => a.source === "demo") && (
+        <p className="intro">
+          <strong>Peitho is an AI community manager for your Meta ads.</strong> It reads every comment, answers questions from your knowledge base
+          after a human-like pause, grades each comment by how much it could hurt your ROAS, and hides or deletes hate and spam. This is a live demo
+          workspace: post a comment on the demo ad and watch.
+        </p>
+      )}
+
       <section className="tiles" aria-label="Last 14 days">
         <div className="tile">
           <small>Comments · last 14 days</small>
