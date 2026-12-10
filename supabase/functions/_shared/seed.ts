@@ -34,7 +34,7 @@ export const DEMO_AD = {
   headline: "Sleep better in 7 nights",
   body: "Lumen learns how you sleep and wakes you at the right moment. No wearable needed. Free on iOS and Android.",
   cta: "Install now",
-  platform: "facebook",
+  platform: "facebook" as const,
 };
 
 type Outcome = "replied" | "hidden" | "deleted" | "ignored";

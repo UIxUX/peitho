@@ -1,0 +1,307 @@
+import { useMemo, useState } from "react";
+import Chart, { type Day } from "../components/Chart";
+import { useNow, type Peitho } from "../lib/store";
+import { riskLevel, type Ad, type Comment } from "../lib/types";
+
+const DAYS = 14;
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+function ago(iso: string, now: number) {
+  const s = Math.max(0, (now - Date.parse(iso)) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+function span(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 90) return `${s} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  return `${(s / 3600).toFixed(1)} h`;
+}
+
+function countdown(iso: string | null, now: number) {
+  if (!iso) return "soon";
+  const s = Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));
+  if (s === 0) return "now";
+  if (s < 3600) return `in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return `in ${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
+
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "review", label: "Needs review" },
+  { id: "risky", label: "High risk" },
+  { id: "removed", label: "Removed" },
+] as const;
+
+export default function Dashboard({ p }: { p: Peitho }) {
+  const now = useNow(1000);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const ws = p.ws!;
+
+  const { days, stats } = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const list: Day[] = [];
+    const index = new Map<string, Day>();
+    for (let i = DAYS - 1; i >= 0; i--) {
+      const date = new Date(today.getTime() - i * 86400000);
+      const d = { date, received: 0, replied: 0 };
+      list.push(d);
+      index.set(dayKey(date), d);
+    }
+    const from = list[0].date.getTime();
+    const win = p.comments.filter((c) => Date.parse(c.created_at) >= from);
+    const waits: number[] = [];
+    for (const c of win) {
+      const r = index.get(dayKey(new Date(c.created_at)));
+      if (r) r.received++;
+      if (c.status === "replied" && c.acted_at) {
+        const a = index.get(dayKey(new Date(c.acted_at)));
+        if (a) a.replied++;
+        waits.push(Date.parse(c.acted_at) - Date.parse(c.created_at));
+      }
+    }
+    waits.sort((a, b) => a - b);
+    const replied = win.filter((c) => c.status === "replied").length;
+    return {
+      days: list,
+      stats: {
+        total: win.length,
+        replied,
+        rate: win.length ? Math.round((replied / win.length) * 100) : 0,
+        hidden: win.filter((c) => c.status === "hidden").length,
+        deleted: win.filter((c) => c.status === "deleted").length,
+        median: waits.length ? waits[Math.floor(waits.length / 2)] : null,
+      },
+    };
+  }, [p.comments]);
+
+  const shown = p.comments
+    .filter((c) =>
+      filter === "review"
+        ? c.status === "needs_review"
+        : filter === "risky"
+          ? (c.risk_score ?? 0) >= 50
+          : filter === "removed"
+            ? c.status === "hidden" || c.status === "deleted"
+            : true,
+    )
+    .slice(0, 40);
+  const ad = p.ads.find((a) => a.source === "demo") ?? p.ads[0];
+
+  return (
+    <>
+      <header className="head">
+        <div>
+          <h1>Dashboard</h1>
+          <p>Every comment under your ads, what Peitho made of it, and what it did.</p>
+        </div>
+        <span className={ws.autopilot ? "pill on" : "pill"}>
+          <i />
+          {ws.autopilot ? "Autopilot on" : "Approval mode: you post every reply"}
+        </span>
+      </header>
+
+      <section className="tiles" aria-label="Last 14 days">
+        <div className="tile">
+          <small>Comments · last 14 days</small>
+          <b>{stats.total}</b>
+          <span>across {p.ads.length} {p.ads.length === 1 ? "ad" : "ads"}</span>
+        </div>
+        <div className="tile">
+          <small>Replied</small>
+          <b>{stats.replied}</b>
+          <span>{stats.rate}% of all comments</span>
+        </div>
+        <div className="tile">
+          <small>Removed</small>
+          <b>{stats.hidden + stats.deleted}</b>
+          <span>
+            {stats.hidden} hidden · {stats.deleted} deleted
+          </span>
+        </div>
+        <div className="tile">
+          <small>Median time to reply</small>
+          <b>{stats.median == null ? "–" : span(stats.median)}</b>
+          <span>paced like a person, never instant</span>
+        </div>
+      </section>
+
+      <div className="cols">
+        <div className="col">
+          <section className="card">
+            <h2>Comments received and replies posted, per day</h2>
+            <Chart days={days} />
+          </section>
+
+          <section className="card">
+            <div className="row-head">
+              <h2>Recent comments</h2>
+              <div className="chips" role="tablist" aria-label="Filter comments">
+                {FILTERS.map((f) => (
+                  <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? "chip on" : "chip"} onClick={() => setFilter(f.id)}>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="hint">Each comment is graded 0–100 for how much it could hurt your return on ad spend if left visible and unanswered.</p>
+            <ul className="comments">
+              {shown.length === 0 && <li className="empty">Nothing here.</li>}
+              {shown.map((c) => (
+                <Row key={c.id} c={c} p={p} now={now} />
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        {ad && <Simulator ad={ad} p={p} />}
+      </div>
+    </>
+  );
+}
+
+function Row({ c, p, now }: { c: Comment; p: Peitho; now: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const risk = riskLevel(c.risk_score);
+  const text = draft ?? c.reply_text ?? "";
+  const gone = c.status === "hidden" || c.status === "deleted";
+
+  return (
+    <li className={gone ? "comment gone" : "comment"}>
+      <span className="avatar" aria-hidden="true">
+        {c.author_name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="body">
+        <div className="meta">
+          <strong>{c.author_name}</strong>
+          <span>{ago(c.created_at, now)}</span>
+          {c.category && <span className="tag">{c.category}</span>}
+          {c.source === "meta" && <span className="tag">{c.platform}</span>}
+        </div>
+        <p className="msg">{c.message}</p>
+        {c.risk_reason && <p className="reason">{c.risk_reason}</p>}
+
+        {c.status === "analyzing" && <p className="state think">Reading the comment…</p>}
+        {c.status === "failed" && <p className="state bad">Could not process: {c.error ?? "unknown error"}</p>}
+        {c.status === "ignored" && <p className="state">No reply needed.</p>}
+        {c.status === "hidden" && <p className="state">Hidden from the public{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}. The author and their friends still see it.</p>}
+        {c.status === "deleted" && <p className="state">Deleted{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}.</p>}
+        {c.status === "scheduled" && c.action !== "reply" && (
+          <p className="state think">
+            {c.action === "delete" ? "Deleting" : "Hiding"} {countdown(c.scheduled_for, now)}
+          </p>
+        )}
+
+        {c.status === "replied" && c.reply_text && (
+          <div className="reply">
+            <small>Peitho replied{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}</small>
+            <p>{c.reply_text}</p>
+          </div>
+        )}
+        {c.status === "scheduled" && c.action === "reply" && (
+          <div className="reply pending">
+            <small>Reply goes out {countdown(c.scheduled_for, now)}</small>
+            <p>{c.reply_text}</p>
+          </div>
+        )}
+        {c.status === "needs_review" && (
+          <div className="reply review">
+            <small>{c.action === "reply" || c.reply_text ? "Draft reply, waiting for you" : "Flagged for your decision"}</small>
+            {(c.action === "reply" || c.reply_text) && <textarea value={text} onChange={(e) => setDraft(e.target.value)} rows={3} aria-label="Reply draft" />}
+            <div className="actions">
+              {text.trim() && (
+                <button className="btn small" onClick={() => p.approve(c, text.trim())}>
+                  Approve and post
+                </button>
+              )}
+              <button className="btn small ghost" onClick={() => p.moderate(c, "hide")}>
+                Hide comment
+              </button>
+              <button className="btn small ghost" onClick={() => p.moderate(c, "none")}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      {c.risk_score != null && (
+        <div className={"risk " + risk.key} title={`ROAS risk ${c.risk_score} of 100`}>
+          <b>{c.risk_score}</b>
+          <span>
+            <i aria-hidden="true">{risk.icon}</i> {risk.label}
+          </span>
+          <small>ROAS risk</small>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const IDEAS = ["Does it work with a Galaxy Watch?", "€5.99 a month is way too expensive", "Is my sleep data sold to advertisers?", "This app is a scam, don't install it", "You are all idiots"];
+
+function Simulator({ ad, p }: { ad: Ad; p: Peitho }) {
+  const [name, setName] = useState("Alex");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const post = async (message: string) => {
+    if (!message.trim() || busy) return;
+    setBusy(true);
+    setText("");
+    try {
+      await p.simulate(name.trim() || "Guest", message.trim());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <aside className="col sim">
+      <section className="card">
+        <h2>Try it on the demo ad</h2>
+        <p className="hint">Leave a comment as a customer would. Peitho grades it, then answers, hides or deletes it using the knowledge base.</p>
+        <div className="ad">
+          <div className="ad-top">
+            <span className="avatar brand-av" aria-hidden="true">{p.ws!.product_name.slice(0, 1)}</span>
+            <div>
+              <strong>{p.ws!.product_name}</strong>
+              <small>Sponsored</small>
+            </div>
+          </div>
+          <p>{ad.body}</p>
+          <div className="ad-art">
+            <span>{ad.headline}</span>
+          </div>
+          <div className="ad-cta">
+            <small>{ad.name}</small>
+            <span>{ad.cta ?? "Learn more"}</span>
+          </div>
+        </div>
+        <form
+          className="compose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            post(text);
+          }}
+        >
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} aria-label="Your name" placeholder="Name" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={400} rows={2} aria-label="Your comment" placeholder="Write a comment…" />
+          <button className="btn" disabled={busy || !text.trim()}>
+            {busy ? "Reading…" : "Post comment"}
+          </button>
+        </form>
+        <div className="ideas">
+          {IDEAS.map((i) => (
+            <button key={i} className="chip" disabled={busy} onClick={() => post(i)}>
+              {i}
+            </button>
+          ))}
+        </div>
+      </section>
+    </aside>
+  );
+}
