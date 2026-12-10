@@ -180,7 +180,7 @@ export async function paceReply(db: SupabaseClient, ws: Row, reply: string, now 
 }
 
 /** Grade a stored comment, decide the action, write it back, return the updated row. */
-export async function processComment(db: SupabaseClient, ws: Row, ad: Row, comment: Row): Promise<Row> {
+export async function processComment(db: SupabaseClient, ws: Row, ad: Row, comment: Row, hold = false): Promise<Row> {
   const save = async (patch: Row) => {
     const { data, error } = await db.from("comments").update(patch).eq("id", comment.id).select("*").single();
     if (error) throw error;
@@ -205,6 +205,19 @@ export async function processComment(db: SupabaseClient, ws: Row, ad: Row, comme
   const graded = { category: a.category, sentiment: a.sentiment, risk_score: a.risk_score, risk_reason: a.risk_reason, error: null };
   const soon = new Date(now + (ws.demo_speed ? rand(3, 6) : rand(15, 60)) * 1000).toISOString();
   const signed = a.reply && ws.reply_signature ? `${a.reply} ${ws.reply_signature}` : a.reply;
+
+  // 0. Held: the comment was already on the ad before Peitho was connected. Grade it and
+  //    draft the action, but never act on it without a human saying so.
+  if (hold) {
+    const action = a.abusive
+      ? ws.abuse_action
+      : a.risk_score >= ws.risk_threshold && ws.risk_action !== "review"
+        ? ws.risk_action
+        : a.should_reply && signed
+          ? "reply"
+          : "none";
+    return save({ ...graded, action, status: action === "none" ? "ignored" : "needs_review", scheduled_for: null, reply_text: action === "reply" ? signed : null });
+  }
 
   // 1. Abuse and spam: remove quickly. Every impression next to it costs money.
   if (a.abusive) return save({ ...graded, action: ws.abuse_action, status: "scheduled", scheduled_for: soon, reply_text: null });

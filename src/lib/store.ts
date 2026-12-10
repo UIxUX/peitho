@@ -137,6 +137,33 @@ export function usePeitho(): Peitho {
     return () => clearInterval(t);
   }, [loadComments, upsert]);
 
+  // With a real Meta account connected, look for new ad comments every 20 s while this
+  // tab is visible. pg_cron does the same every five minutes when nobody is watching.
+  const metaOn = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!supabase) return;
+    let running = false;
+    const t = setInterval(async () => {
+      const ws = ref.current.ws;
+      if (!ws || running || document.visibilityState !== "visible" || metaOn.current === false) return;
+      running = true;
+      try {
+        const st = await call<MetaStatus>("meta", { action: metaOn.current ? "sync" : "status" });
+        metaOn.current = st.connected && !!st.ad_account_id;
+        if (metaOn.current) {
+          const { data } = await supabase.from("ads").select("*").eq("workspace_id", ws.id).order("created_at");
+          if (data) setState((s) => ({ ...s, ads: data as Ad[] }));
+          await loadComments(ws.id);
+        }
+      } catch {
+        /* next tick retries */
+      } finally {
+        running = false;
+      }
+    }, 20000);
+    return () => clearInterval(t);
+  }, [loadComments]);
+
   const simulate = useCallback(
     async (author: string, message: string) => {
       const s = ref.current;
@@ -216,7 +243,9 @@ export function usePeitho(): Peitho {
 
   const meta = useCallback(async (action: string, extra: Record<string, unknown> = {}) => {
     if (!supabase) return { configured: false, connected: false } as MetaStatus;
-    return call<MetaStatus>("meta", { action, ...extra });
+    const st = await call<MetaStatus>("meta", { action, ...extra });
+    metaOn.current = st.connected && !!st.ad_account_id;
+    return st;
   }, []);
 
   return { ...state, live: !!supabase, simulate, saveWorkspace, approve, moderate, meta };

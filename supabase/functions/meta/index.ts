@@ -106,7 +106,8 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
     for (const f of todo) {
       const { data: row, error } = await db.from("comments").insert(f.row).select("*").single();
       if (error) continue; // raced with another run
-      await processComment(db, ws, f.ad, row);
+      // Comments that were already there when the account was connected are held for review.
+      await processComment(db, ws, f.ad, row, Date.parse(f.row.created_at) < Date.parse(conn.created_at));
     }
     await db.from("meta_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("workspace_id", ws.id);
     return todo.length;

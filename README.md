@@ -1,6 +1,6 @@
-# Peitho
+# Peitho: AI Replies for Meta Ad Comments
 
-**An AI community manager for the comments under your Meta ads.** Named after the Greek goddess of persuasion.
+**Peitho answers the comments under your Meta ads with AI, grades each one by ROAS risk, and removes hate and spam.** Named after the Greek goddess of persuasion.
 
 Live: https://peitho-tau.vercel.app · Built at Supabase Builder Day, 10 December 2026.
 

@@ -107,7 +107,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
 
       {p.ads.every((a) => a.source === "demo") && (
         <p className="intro">
-          <strong>Peitho is an AI community manager for your Meta ads.</strong> It reads every comment, answers questions from your knowledge base
+          <strong>Peitho replies to the comments under your Meta ads with AI.</strong> It reads every comment, answers questions from your knowledge base
           after a human-like pause, grades each comment by how much it could hurt your ROAS, and hides or deletes hate and spam. This is a live demo
           workspace: post a comment on the demo ad and watch.
         </p>
@@ -229,6 +229,11 @@ function Row({ c, p, now }: { c: Comment; p: Peitho; now: number }) {
               <button className="btn small ghost" onClick={() => p.moderate(c, "hide")}>
                 Hide comment
               </button>
+              {c.action === "delete" && (
+                <button className="btn small ghost" onClick={() => p.moderate(c, "delete")}>
+                  Delete comment
+                </button>
+              )}
               <button className="btn small ghost" onClick={() => p.moderate(c, "none")}>
                 Dismiss
               </button>
