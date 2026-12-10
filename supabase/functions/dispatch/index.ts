@@ -4,6 +4,7 @@ import { admin, isCron, json, requireWorkspace, serve, type Row } from "../_shar
 import { BACKOFF_CODES, hide, MetaError, remove, reply } from "../_shared/meta.ts";
 
 const DONE: Record<string, string> = { reply: "replied", hide: "hidden", delete: "deleted" };
+const LEASE_MS = 3 * 60000;
 
 serve(async (req) => {
   const db = admin();
@@ -27,6 +28,18 @@ serve(async (req) => {
   for (const c of due ?? []) {
     const finish = (patch: Row) => db.from("comments").update(patch).eq("id", c.id);
     const now = new Date().toISOString();
+
+    // Claim the item before acting. The cron run and an open dashboard can both see it as due;
+    // only the run whose conditional update matches goes on, so nothing is ever posted twice.
+    // The claim is a short lease: if this run dies, the item becomes due again.
+    const { data: claimed } = await db
+      .from("comments")
+      .update({ scheduled_for: new Date(Date.now() + LEASE_MS).toISOString() })
+      .eq("id", c.id)
+      .eq("status", "scheduled")
+      .lte("scheduled_for", now)
+      .select("id");
+    if (!claimed?.length) continue;
 
     if (c.source !== "meta") {
       await finish({ status: DONE[c.action] ?? "ignored", acted_at: now });
