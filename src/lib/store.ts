@@ -138,14 +138,16 @@ export function usePeitho(): Peitho {
   }, [loadComments, upsert]);
 
   // With a real Meta account connected, look for new ad comments every 20 s while this
-  // tab is visible. pg_cron does the same every five minutes when nobody is watching.
+  // tab is visible, and with demo speed on also while it sits in the background (a live
+  // demo usually has the ad in front). pg_cron does the same every five minutes regardless.
   const metaOn = useRef<boolean | null>(null);
   useEffect(() => {
     if (!supabase) return;
     let running = false;
     const t = setInterval(async () => {
       const ws = ref.current.ws;
-      if (!ws || running || document.visibilityState !== "visible" || metaOn.current === false) return;
+      if (!ws || running || metaOn.current === false) return;
+      if (document.visibilityState !== "visible" && !ws.demo_speed) return;
       running = true;
       try {
         const st = await call<MetaStatus>("meta", { action: metaOn.current ? "sync" : "status" });

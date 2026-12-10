@@ -6,6 +6,7 @@ import Dashboard from "./pages/Dashboard";
 import Knowledge from "./pages/Knowledge";
 import Autopilot from "./pages/Autopilot";
 import Connect from "./pages/Connect";
+import Landing from "./pages/Landing";
 
 const TABS = [
   { id: "dashboard", label: "Dashboard" },
@@ -15,7 +16,24 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
+/** The intro page comes first; the app sits behind #app. A return from Facebook Login goes straight in. */
+const wantsApp = () => location.hash === "#app" || new URLSearchParams(location.search).has("code");
+
 export default function App() {
+  const [inApp, setInApp] = useState(wantsApp);
+  useEffect(() => {
+    const sync = () => setInApp(wantsApp());
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [inApp]);
+  if (!inApp) return <Landing onEnter={() => (location.hash = "app")} />;
+  return <Workspace />;
+}
+
+function Workspace() {
   const p = usePeitho();
   // Coming back from Facebook Login lands on ?code=..., which belongs to the connection tab.
   const [tab, setTab] = useState<TabId>(() => (new URLSearchParams(location.search).has("code") ? "connect" : "dashboard"));
@@ -27,7 +45,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand">
+        <a className="brand" href="#" title="Back to the intro">
           <span className="mark">
             <Star size={36} />
           </span>
@@ -35,7 +53,7 @@ export default function App() {
             <strong>{APP_NAME}</strong>
             <small>AI replies for ad comments</small>
           </div>
-        </div>
+        </a>
         <nav aria-label="Sections">
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? "nav on" : "nav"} onClick={() => setTab(t.id)} aria-current={tab === t.id ? "page" : undefined}>
