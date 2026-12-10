@@ -6,11 +6,13 @@ import { buildSeedComments, DEMO_AD, DEMO_KB } from "../_shared/seed.ts";
 serve(async (req) => {
   const db = admin();
   const user = await requireUser(req, db);
+  const body = await req.json().catch(() => ({}));
+  const timezone = typeof body.timezone === "string" && body.timezone.length < 64 ? body.timezone : "UTC";
 
   // Insert-if-missing, so two tabs opening at once cannot create two workspaces.
   const { data: created } = await db
     .from("workspaces")
-    .upsert({ owner: user.id, ...DEMO_KB }, { onConflict: "owner", ignoreDuplicates: true })
+    .upsert({ owner: user.id, timezone, ...DEMO_KB }, { onConflict: "owner", ignoreDuplicates: true })
     .select("*");
 
   if (created?.length) {

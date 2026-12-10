@@ -184,7 +184,8 @@ code { padding: 1px 5px; word-break: break-all; }
 @media (max-width: 820px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; padding: 14px 16px; gap: 12px; }
-  .side nav { flex-direction: row; overflow-x: auto; }
+  .side nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .side nav::-webkit-scrollbar { display: none; }
   .nav { white-space: nowrap; }
   .side-note { display: none; }
   .main { padding: 20px 16px 48px; }

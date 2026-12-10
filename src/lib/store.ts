@@ -85,7 +85,7 @@ export function usePeitho(): Peitho {
           const { error } = await supabase.auth.signInAnonymously();
           if (error) throw error;
         }
-        const boot = await call<{ workspace: Workspace; ads: Ad[] }>("bootstrap");
+        const boot = await call<{ workspace: Workspace; ads: Ad[] }>("bootstrap", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
         if (cancelled) return;
         setState((s) => ({ ...s, ws: boot.workspace, ads: boot.ads }));
         await loadComments(boot.workspace.id);
