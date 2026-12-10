@@ -1,0 +1,15 @@
+project_id = "geywndbnkmwypztulkyi"
+
+# Each function checks the caller itself (user session or the cron secret),
+# so the platform-level JWT check is off.
+[functions.bootstrap]
+verify_jwt = false
+
+[functions.analyze]
+verify_jwt = false
+
+[functions.dispatch]
+verify_jwt = false
+
+[functions.meta]
+verify_jwt = false
