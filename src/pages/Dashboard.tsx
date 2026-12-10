@@ -40,6 +40,10 @@ export default function Dashboard({ p }: { p: Peitho }) {
   const now = useNow(1000);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const ws = p.ws!;
+  // Once a real Meta account is connected, the dashboard shows only real ad comments.
+  const real = p.ads.some((a) => a.source === "meta");
+  const all = useMemo(() => (real ? p.comments.filter((c) => c.source === "meta") : p.comments), [p.comments, real]);
+  const adCount = real ? p.ads.filter((a) => a.source === "meta").length : p.ads.length;
 
   const { days, stats } = useMemo(() => {
     const today = new Date();
@@ -53,7 +57,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
       index.set(dayKey(date), d);
     }
     const from = list[0].date.getTime();
-    const win = p.comments.filter((c) => Date.parse(c.created_at) >= from);
+    const win = all.filter((c) => Date.parse(c.created_at) >= from);
     const waits: number[] = [];
     for (const c of win) {
       const r = index.get(dayKey(new Date(c.created_at)));
@@ -77,9 +81,9 @@ export default function Dashboard({ p }: { p: Peitho }) {
         median: waits.length ? waits[Math.floor(waits.length / 2)] : null,
       },
     };
-  }, [p.comments]);
+  }, [all]);
 
-  const shown = p.comments
+  const shown = all
     .filter((c) =>
       filter === "review"
         ? c.status === "needs_review"
@@ -117,7 +121,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
         <div className="tile">
           <small>Comments · last 14 days</small>
           <b>{stats.total}</b>
-          <span>across {p.ads.length} {p.ads.length === 1 ? "ad" : "ads"}</span>
+          <span>across {adCount} {adCount === 1 ? (real ? "live ad" : "ad") : real ? "live ads" : "ads"}</span>
         </div>
         <div className="tile">
           <small>Replied</small>
@@ -138,7 +142,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
         </div>
       </section>
 
-      <div className="cols">
+      <div className={real ? "cols solo" : "cols"}>
         <div className="col">
           <section className="card">
             <h2>Comments received and replies posted, per day</h2>
@@ -158,21 +162,21 @@ export default function Dashboard({ p }: { p: Peitho }) {
             </div>
             <p className="hint">Each comment is graded 0–100 for how much it could hurt your return on ad spend if left visible and unanswered.</p>
             <ul className="comments">
-              {shown.length === 0 && <li className="empty">Nothing here.</li>}
+              {shown.length === 0 && <li className="empty">{real && filter === "all" ? "Listening to your live ads. New comments appear here within about 20 seconds." : "Nothing here."}</li>}
               {shown.map((c) => (
-                <Row key={c.id} c={c} p={p} now={now} />
+                <Row key={c.id} c={c} p={p} now={now} adName={c.source === "meta" ? p.ads.find((a) => a.id === c.ad_id)?.name : undefined} />
               ))}
             </ul>
           </section>
         </div>
 
-        {ad && <Simulator ad={ad} p={p} />}
+        {ad && !real && <Simulator ad={ad} p={p} />}
       </div>
     </>
   );
 }
 
-function Row({ c, p, now }: { c: Comment; p: Peitho; now: number }) {
+function Row({ c, p, now, adName }: { c: Comment; p: Peitho; now: number; adName?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const risk = riskLevel(c.risk_score);
   const text = draft ?? c.reply_text ?? "";
@@ -189,6 +193,7 @@ function Row({ c, p, now }: { c: Comment; p: Peitho; now: number }) {
           <span>{ago(c.created_at, now)}</span>
           {c.category && <span className="tag">{c.category}</span>}
           {c.source === "meta" && <span className="tag">{c.platform}</span>}
+          {adName && <span className="tag ad-tag" title={adName}>{adName}</span>}
         </div>
         <p className="msg">{c.message}</p>
         {c.risk_reason && <p className="reason">{c.risk_reason}</p>}
