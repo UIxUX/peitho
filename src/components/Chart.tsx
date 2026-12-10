@@ -28,7 +28,7 @@ export default function Chart({ days }: { days: Day[] }) {
     return () => ro.disconnect();
   }, []);
 
-  const H = 236;
+  const H = 260;
   const m = { l: 30, r: 16, t: 14, b: 26 };
   const max = niceMax(Math.max(1, ...days.map((d) => Math.max(d.received, d.replied))));
   const x = (i: number) => m.l + (i * (w - m.l - m.r)) / Math.max(1, days.length - 1);
@@ -71,10 +71,17 @@ export default function Chart({ days }: { days: Day[] }) {
           ) : null,
         )}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={m.t} y2={H - m.b} className="cross" />}
+        <defs>
+          <linearGradient id="area-received" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#5a4fb0" stopOpacity="0.22" />
+            <stop offset="1" stopColor="#5a4fb0" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={`${path("received")}L${x(days.length - 1).toFixed(1)},${y(0).toFixed(1)}L${x(0).toFixed(1)},${y(0).toFixed(1)}Z`} className="area" />
         <path d={path("received")} className="line received" />
         <path d={path("replied")} className="line replied" />
         {hover != null &&
-          SERIES.map((s) => <circle key={s.key} cx={x(hover)} cy={y(days[hover][s.key])} r={4.5} className={"dot " + s.key} />)}
+          SERIES.map((s) => <circle key={s.key} cx={x(hover)} cy={y(days[hover][s.key])} r={5.5} className={"dot " + s.key} />)}
       </svg>
       {h && hover != null && (
         <div className="tip" style={x(hover) > w / 2 ? { right: w - x(hover) + 12 } : { left: x(hover) + 12 }}>

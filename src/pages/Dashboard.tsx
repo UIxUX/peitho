@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Icon, Mesh, Star } from "../components/Art";
 import Chart, { type Day } from "../components/Chart";
 import { useNow, type Peitho } from "../lib/store";
 import { riskLevel, type Ad, type Comment } from "../lib/types";
@@ -98,24 +99,34 @@ export default function Dashboard({ p }: { p: Peitho }) {
 
   return (
     <>
-      <header className="head">
-        <div>
-          <h1>Dashboard</h1>
-          <p>Every comment under your ads, what Peitho made of it, and what it did.</p>
+      <section className="hero">
+        <Mesh />
+        <div className="orb" aria-hidden="true">
+          <div className="drop" />
+          <Star size={34} />
+          <span className="fpill">
+            <Icon name="sparkle" size={19} /> answered
+          </span>
+          <span className="fpill">
+            <Icon name="target" size={19} /> graded
+          </span>
+          <span className="fpill">
+            <Icon name="shield" size={19} /> protected
+          </span>
         </div>
-        <span className={ws.autopilot ? "pill on" : "pill"}>
-          <i />
-          {ws.autopilot ? "Autopilot on" : "Approval mode: you post every reply"}
-        </span>
-      </header>
-
-      {p.ads.every((a) => a.source === "demo") && (
-        <p className="intro">
-          <strong>Peitho replies to the comments under your Meta ads with AI.</strong> It reads every comment, answers questions from your knowledge base
-          after a human-like pause, grades each comment by how much it could hurt your ROAS, and hides or deletes hate and spam. This is a live demo
-          workspace: post a comment on the demo ad and watch.
+        <div className="hero-top">
+          <span className={ws.autopilot ? "pill on" : "pill"}>
+            <i />
+            {ws.autopilot ? "Autopilot on" : "Approval mode: you post every reply"}
+          </span>
+          <span className="pill">{real ? `Listening to ${adCount} live ${adCount === 1 ? "ad" : "ads"}` : "Live demo workspace"}</span>
+        </div>
+        <h1>Every ad comment, answered beautifully.</h1>
+        <p>
+          Peitho reads the comments under your Meta ads, replies from your knowledge base after a human pause, grades each one by how much it could
+          hurt your ROAS, and removes hate and spam.{real ? "" : " Post a comment on the demo ad and watch."}
         </p>
-      )}
+      </section>
 
       <section className="tiles" aria-label="Last 14 days">
         <div className="tile">
@@ -292,6 +303,8 @@ function Simulator({ ad, p }: { ad: Ad; p: Peitho }) {
           </div>
           <p>{ad.body}</p>
           <div className="ad-art">
+            <Mesh />
+            <Star size={26} />
             <span>{ad.headline}</span>
           </div>
           <div className="ad-cta">

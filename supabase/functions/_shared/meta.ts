@@ -65,7 +65,11 @@ export const dialogUrl = (appId: string, redirectUri: string, state: string) => 
   u.searchParams.set("response_type", "code");
   // Facebook Login for Business uses a configuration id in place of a scope list.
   const config = Deno.env.get("META_LOGIN_CONFIG_ID");
-  if (config) u.searchParams.set("config_id", config);
+  if (config) {
+    u.searchParams.set("config_id", config);
+    // Without this a user-token configuration answers with a token fragment, not a code.
+    u.searchParams.set("override_default_response_type", "true");
+  }
   else u.searchParams.set("scope", SCOPES);
   return u.toString();
 };
