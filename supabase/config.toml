@@ -13,3 +13,6 @@ verify_jwt = false
 
 [functions.meta]
 verify_jwt = false
+
+[functions.login]
+verify_jwt = false

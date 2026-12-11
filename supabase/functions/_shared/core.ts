@@ -16,7 +16,7 @@ export class HttpError extends Error {
 }
 
 /** Server-side key: the new secret key if the project has one, else the legacy service role key. */
-function secretKey(): string {
+export function secretKey(): string {
   try {
     const named = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
     if (named.default) return named.default;
@@ -38,7 +38,18 @@ export async function requireUser(req: Request, db: SupabaseClient) {
   if (!token) throw new HttpError(401, "Not signed in.");
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Session expired. Reload the page.");
+  // Private mode: only the one account in app_owner may use anything.
+  const { data: owner } = await db.from("app_owner").select("user_id").eq("user_id", data.user.id).maybeSingle();
+  if (!owner) throw new HttpError(403, "This Peitho is private.");
   return data.user;
+}
+
+/** The password kept in Supabase Auth: HMAC(server pepper, what the owner types). */
+export async function derivePassword(pepper: string, typed: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(pepper), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(typed)));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // deno-lint-ignore no-explicit-any

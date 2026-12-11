@@ -16,7 +16,17 @@ type State = {
   comments: Comment[];
   /** when the dashboard last reloaded from the server */
   refreshedAt: number | null;
+  /** "checking" while the saved session is looked up, "out" when a sign-in is needed */
+  auth: "checking" | "out" | "in";
+  /** signed in on this browser without an email and password yet */
+  needsSetup: boolean;
 };
+
+export class LoginError extends Error {
+  constructor(message: string, public retryInS = 0) {
+    super(message);
+  }
+}
 
 export type Peitho = State & {
   /** true when talking to Supabase, false in the offline preview */
@@ -26,6 +36,9 @@ export type Peitho = State & {
   approve: (c: Comment, text: string) => Promise<void>;
   moderate: (c: Comment, action: "hide" | "delete" | "none") => Promise<void>;
   meta: (action: string, extra?: Record<string, unknown>) => Promise<MetaStatus>;
+  login: (email: string, password: string) => Promise<void>;
+  secure: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
 };
 
 async function call<T>(fn: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -46,7 +59,7 @@ async function call<T>(fn: string, body: Record<string, unknown> = {}): Promise<
 const byNewest = (a: Comment, b: Comment) => b.created_at.localeCompare(a.created_at);
 
 export function usePeitho(): Peitho {
-  const [state, setState] = useState<State>({ loading: true, error: null, ws: null, ads: [], comments: [], refreshedAt: null });
+  const [state, setState] = useState<State>({ loading: true, error: null, ws: null, ads: [], comments: [], refreshedAt: null, auth: "checking", needsSetup: false });
   const ref = useRef(state);
   ref.current = state;
   const busy = useRef(false);
@@ -72,10 +85,10 @@ export function usePeitho(): Peitho {
     }));
   }, []);
 
-  // Boot: sign in anonymously, make sure the workspace exists, load, subscribe.
+  // Boot: private mode. Use the saved session if there is one, otherwise ask for a sign-in.
   useEffect(() => {
     if (!supabase) {
-      setState({ loading: false, error: null, ws: previewWorkspace(), ads: previewAds(), comments: previewComments(), refreshedAt: null });
+      setState({ loading: false, error: null, ws: previewWorkspace(), ads: previewAds(), comments: previewComments(), refreshedAt: null, auth: "in", needsSetup: false });
       return;
     }
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -84,12 +97,24 @@ export function usePeitho(): Peitho {
       try {
         const { data: sess } = await supabase.auth.getSession();
         if (!sess.session) {
-          const { error } = await supabase.auth.signInAnonymously();
-          if (error) throw error;
+          if (!cancelled) setState((s) => ({ ...s, loading: false, auth: "out" }));
+          return;
         }
-        const boot = await call<{ workspace: Workspace; ads: Ad[] }>("bootstrap", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        let boot: { workspace: Workspace; ads: Ad[] };
+        try {
+          boot = await call<{ workspace: Workspace; ads: Ad[] }>("bootstrap", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        } catch (e) {
+          // A session that is not the owner's (or has expired) is of no use here.
+          if (/private|expired|signed in/i.test((e as Error).message)) {
+            await supabase.auth.signOut({ scope: "local" });
+            if (!cancelled) setState((s) => ({ ...s, loading: false, auth: "out" }));
+            return;
+          }
+          throw e;
+        }
         if (cancelled) return;
-        setState((s) => ({ ...s, ws: boot.workspace, ads: boot.ads }));
+        const u = sess.session.user;
+        setState((s) => ({ ...s, ws: boot.workspace, ads: boot.ads, auth: "in", needsSetup: !!u.is_anonymous || !u.email }));
         await loadComments(boot.workspace.id);
         setState((s) => ({ ...s, loading: false, refreshedAt: Date.now() }));
         channel = supabase
@@ -103,7 +128,7 @@ export function usePeitho(): Peitho {
           )
           .subscribe();
       } catch (e) {
-        if (!cancelled) setState((s) => ({ ...s, loading: false, error: (e as Error).message }));
+        if (!cancelled) setState((s) => ({ ...s, loading: false, auth: s.auth === "checking" ? "in" : s.auth, error: (e as Error).message }));
       }
     })();
     return () => {
@@ -275,7 +300,34 @@ export function usePeitho(): Peitho {
     return st;
   }, []);
 
-  return { ...state, live: !!supabase, simulate, saveWorkspace, approve, moderate, meta };
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await fetch(`${url}/functions/v1/login`, {
+      method: "POST",
+      headers: { apikey: key!, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.access_token) throw new LoginError(out.error ?? "Sign-in failed.", out.retry_in_s ?? 0);
+    const { error } = await supabase!.auth.setSession({ access_token: out.access_token, refresh_token: out.refresh_token });
+    if (error) throw new LoginError(error.message);
+    location.reload();
+  }, []);
+
+  /** Give this browser's account an email and password, then prove the sign-in works. */
+  const secure = useCallback(
+    async (email: string, password: string) => {
+      await call("bootstrap", { action: "secure", email, password });
+      await login(email, password);
+    },
+    [login],
+  );
+
+  const signOut = useCallback(async () => {
+    await supabase?.auth.signOut({ scope: "local" });
+    location.reload();
+  }, []);
+
+  return { ...state, live: !!supabase, simulate, saveWorkspace, approve, moderate, meta, login, secure, signOut };
 }
 
 /** Re-render every `ms` so countdowns and "x min ago" stay fresh. */

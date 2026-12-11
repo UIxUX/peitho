@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Icon, Mesh, Star } from "./components/Art";
-import { usePeitho } from "./lib/store";
+import { usePeitho, type Peitho } from "./lib/store";
 import { APP_NAME } from "./lib/types";
 import Dashboard from "./pages/Dashboard";
 import Knowledge from "./pages/Knowledge";
 import Autopilot from "./pages/Autopilot";
 import Connect from "./pages/Connect";
 import Landing from "./pages/Landing";
+import { Login, Setup } from "./pages/Login";
 
 const TABS = [
   { id: "dashboard", label: "Dashboard" },
@@ -20,7 +21,9 @@ type TabId = (typeof TABS)[number]["id"];
 const wantsApp = () => location.hash === "#app" || new URLSearchParams(location.search).has("code");
 
 export default function App() {
+  const p = usePeitho();
   const [inApp, setInApp] = useState(wantsApp);
+  const [later, setLater] = useState(false);
   useEffect(() => {
     const sync = () => setInApp(wantsApp());
     window.addEventListener("hashchange", sync);
@@ -29,12 +32,21 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [inApp]);
+  // Private: nothing is shown before the owner has signed in.
+  if (p.auth === "checking")
+    return (
+      <div className="gate">
+        <Mesh />
+        <Star size={64} />
+      </div>
+    );
+  if (p.auth === "out") return <Login p={p} />;
+  if (p.needsSetup && !later) return <Setup p={p} onLater={() => setLater(true)} />;
   if (!inApp) return <Landing onEnter={() => (location.hash = "app")} />;
-  return <Workspace />;
+  return <Workspace p={p} />;
 }
 
-function Workspace() {
-  const p = usePeitho();
+function Workspace({ p }: { p: Peitho }) {
   // Coming back from Facebook Login lands on ?code=..., which belongs to the connection tab.
   const [tab, setTab] = useState<TabId>(() => (new URLSearchParams(location.search).has("code") ? "connect" : "dashboard"));
   useEffect(() => {
@@ -63,6 +75,11 @@ function Workspace() {
             </button>
           ))}
         </nav>
+        {p.live && !p.needsSetup && (
+          <button className="nav signout" onClick={() => p.signOut()}>
+            Sign out
+          </button>
+        )}
         <div className="side-card">
           <Mesh />
           <b>Named after the Greek goddess of persuasion.</b>
