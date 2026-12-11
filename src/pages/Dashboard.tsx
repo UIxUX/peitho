@@ -193,6 +193,13 @@ export default function Dashboard({ p }: { p: Peitho }) {
   );
 }
 
+/** Deleting is permanent on Facebook and Instagram (replies under it go too), so ask first. */
+function confirmDelete(c: Comment, p: Peitho) {
+  const where = c.source === "meta" ? (c.platform === "instagram" ? " from Instagram" : " from Facebook") : "";
+  const ok = window.confirm(`Delete this comment by ${c.author_name}${where}? Replies under it are deleted too. This can't be undone.`);
+  if (ok) p.moderate(c, "delete");
+}
+
 function Row({ c, p, now, ad }: { c: Comment; p: Peitho; now: number; ad?: Ad }) {
   const [draft, setDraft] = useState<string | null>(null);
   const risk = riskLevel(c.risk_score);
@@ -210,9 +217,9 @@ function Row({ c, p, now, ad }: { c: Comment; p: Peitho; now: number; ad?: Ad })
           <span>{ago(c.created_at, now)}</span>
           {c.category && <span className="tag">{c.category}</span>}
           {c.source === "meta" && <span className="tag">{c.platform}</span>}
-          {ad && <span className="tag ad-tag" title={ad.name}>{ad.name}</span>}
+          {ad && <span className="tag src-tag" title={ad.name}>{ad.name}</span>}
           {ad?.permalink && (
-            <a className="tag ad-link" href={ad.permalink} target="_blank" rel="noopener noreferrer" title={`Open this ad on ${ad.platform === "instagram" ? "Instagram" : "Facebook"}`}>
+            <a className="tag post-link" href={ad.permalink} target="_blank" rel="noopener noreferrer" title={`Open this ad on ${ad.platform === "instagram" ? "Instagram" : "Facebook"}`}>
               Open ad ↗
             </a>
           )}
@@ -257,15 +264,25 @@ function Row({ c, p, now, ad }: { c: Comment; p: Peitho; now: number; ad?: Ad })
               <button className="btn small ghost" onClick={() => p.moderate(c, "hide")}>
                 Hide comment
               </button>
-              {c.action === "delete" && (
-                <button className="btn small ghost" onClick={() => p.moderate(c, "delete")}>
-                  Delete comment
-                </button>
-              )}
+              <button className="btn small ghost danger" onClick={() => confirmDelete(c, p)}>
+                Delete comment
+              </button>
               <button className="btn small ghost" onClick={() => p.moderate(c, "none")}>
                 Dismiss
               </button>
             </div>
+          </div>
+        )}
+        {["replied", "ignored", "failed", "hidden"].includes(c.status) && !removedOnMeta(c) && (
+          <div className="actions quiet">
+            {c.status !== "hidden" && (
+              <button className="btn small ghost" onClick={() => p.moderate(c, "hide")}>
+                Hide comment
+              </button>
+            )}
+            <button className="btn small ghost danger" onClick={() => confirmDelete(c, p)}>
+              Delete comment
+            </button>
           </div>
         )}
       </div>
@@ -305,8 +322,8 @@ function Simulator({ ad, p }: { ad: Ad; p: Peitho }) {
       <section className="card">
         <h2>Try it on the demo ad</h2>
         <p className="hint">Leave a comment as a customer would. Peitho grades it, then answers, hides or deletes it using the knowledge base.</p>
-        <div className="ad">
-          <div className="ad-top">
+        <div className="mock">
+          <div className="mock-top">
             <span className="avatar brand-av" aria-hidden="true">{p.ws!.product_name.slice(0, 1)}</span>
             <div>
               <strong>{p.ws!.product_name}</strong>
@@ -314,12 +331,12 @@ function Simulator({ ad, p }: { ad: Ad; p: Peitho }) {
             </div>
           </div>
           <p>{ad.body}</p>
-          <div className="ad-art">
+          <div className="mock-art">
             <Mesh />
             <Star size={26} />
             <span>{ad.headline}</span>
           </div>
-          <div className="ad-cta">
+          <div className="mock-cta">
             <small>{ad.name}</small>
             <span>{ad.cta ?? "Learn more"}</span>
           </div>

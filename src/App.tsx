@@ -72,12 +72,12 @@ function Workspace() {
 
       <main className="main">
         {!p.live && (
-          <div className="banner" role="status">
+          <div className="notice" role="status">
             <strong>Offline preview.</strong> No Supabase project is configured, so replies come from a keyword stand-in, not from the model.
           </div>
         )}
         {p.error && (
-          <div className="banner bad" role="alert">
+          <div className="notice bad" role="alert">
             <strong>Could not reach the backend.</strong> {p.error}
           </div>
         )}
