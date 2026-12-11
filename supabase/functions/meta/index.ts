@@ -44,6 +44,10 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
     });
 
     const fresh: { ad: Row; row: Row }[] = [];
+    // What each ad's comment list looked like on Meta this run, to notice comments removed there.
+    const seenOnMeta: { adId: string; ids: Set<string>; complete: boolean; since: string | null }[] = [];
+    const { data: known_ads } = await db.from("ads").select("meta_ad_id,platform,permalink").eq("workspace_id", ws.id).eq("source", "meta");
+    const savedLink = new Map((known_ads ?? []).map((k) => [`${k.meta_ad_id}:${k.platform}`, k.permalink as string | null]));
     for (const a of (ads.data ?? []).filter((x: Row) => x.effective_status === "ACTIVE").slice(0, 25)) {
       const story: string | undefined = a.creative?.effective_object_story_id; // "<pageId>_<postId>"
       const page = (conn.pages ?? []).find((p: Row) => story && p.id === story.split("_")[0]);
@@ -53,6 +57,12 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
       if (a.creative?.effective_instagram_media_id && page.ig_id) targets.push({ platform: "instagram", object: a.creative.effective_instagram_media_id });
 
       for (const t of targets) {
+        // Facebook: ask once for the post's real address (reels and videos have their own), then keep it.
+        let link: string | null = t.platform === "instagram" ? a.creative?.instagram_permalink_url ?? null : savedLink.get(`${a.id}:facebook`) ?? null;
+        if (t.platform === "facebook" && (!link || link === `https://www.facebook.com/${t.object}`)) {
+          const post = await graph(t.object, page.access_token, { fields: "permalink_url" }).catch(() => null);
+          link = post?.permalink_url ?? `https://www.facebook.com/${t.object}`;
+        }
         const { data: ad, error } = await db
           .from("ads")
           .upsert(
@@ -63,7 +73,7 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
               name: a.name,
               headline: a.creative?.title ?? a.name,
               body: a.creative?.body ?? null,
-              permalink: t.platform === "instagram" ? a.creative?.instagram_permalink_url ?? null : `https://www.facebook.com/${t.object}`,
+              permalink: link,
               meta_ad_id: a.id,
               meta_object_id: t.object,
               page_id: page.id,
@@ -80,7 +90,18 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
             ? await graph(`${t.object}/comments`, page.access_token, { fields: "id,from,message,created_time", filter: "stream", order: "reverse_chronological", limit: "50" })
             : await graph(`${t.object}/comments`, page.access_token, { fields: "id,text,timestamp,username,hidden", limit: "50" });
 
-        for (const c of res.data ?? []) {
+        const listed = (res.data ?? []) as Row[];
+        const times = listed.map((c) => (t.platform === "facebook" ? c.created_time : c.timestamp)).filter(Boolean).sort();
+        seenOnMeta.push({
+          adId: ad.id,
+          ids: new Set(listed.map((c) => String(c.id))),
+          // Complete when Meta has no further page. Facebook is newest first, so a partial list still
+          // covers everything newer than its oldest entry; for Instagram only a complete list counts.
+          complete: !res.paging?.next,
+          since: t.platform === "facebook" && times.length ? new Date(times[0]).toISOString() : null,
+        });
+
+        for (const c of listed) {
           const mine = t.platform === "facebook" ? c.from?.id === page.id : c.username === page.ig_username;
           const message = t.platform === "facebook" ? c.message : c.text;
           const created = t.platform === "facebook" ? c.created_time : c.timestamp;
@@ -124,12 +145,41 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
       // Comments that were already there when the account was connected are held for review.
       await processComment(db, ws, f.ad, row, Date.parse(f.row.created_at) < Date.parse(conn.created_at));
     }
+    await markRemoved(db, ws, seenOnMeta);
     await db.from("meta_connections").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("workspace_id", ws.id);
     return todo.length;
   } catch (e) {
     await db.from("meta_connections").update({ last_synced_at: new Date().toISOString(), last_error: (e as Error).message.slice(0, 300) }).eq("workspace_id", ws.id);
     return 0;
   }
+}
+
+/**
+ * A comment Peitho knows about that Meta no longer lists was deleted on Facebook or Instagram
+ * (by the advertiser, the author, or Meta). Mark it so it leaves the dashboard and no queued
+ * reply goes out to it. Comments Peitho itself hid or deleted are left alone.
+ */
+async function markRemoved(db: SupabaseClient, ws: Row, lists: { adId: string; ids: Set<string>; complete: boolean; since: string | null }[]) {
+  if (!lists.length) return;
+  const { data: rows } = await db
+    .from("comments")
+    .select("id,ad_id,meta_comment_id,created_at")
+    .eq("workspace_id", ws.id)
+    .eq("source", "meta")
+    .in("ad_id", lists.map((l) => l.adId))
+    .in("status", ["needs_review", "ignored", "replied", "scheduled", "failed"])
+    .not("meta_comment_id", "is", null);
+  const gone = (rows ?? []).filter((r) => {
+    const l = lists.find((x) => x.adId === r.ad_id);
+    if (!l || l.ids.has(r.meta_comment_id)) return false;
+    return l.complete || (l.since !== null && r.created_at >= l.since);
+  });
+  if (!gone.length) return;
+  await db
+    .from("comments")
+    .update({ status: "deleted", action: "none", scheduled_for: null, acted_at: new Date().toISOString() })
+    .in("id", gone.map((r) => r.id))
+    .neq("status", "analyzing");
 }
 
 serve(async (req) => {

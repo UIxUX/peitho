@@ -14,6 +14,8 @@ type State = {
   ws: Workspace | null;
   ads: Ad[];
   comments: Comment[];
+  /** when the dashboard last reloaded from the server */
+  refreshedAt: number | null;
 };
 
 export type Peitho = State & {
@@ -44,7 +46,7 @@ async function call<T>(fn: string, body: Record<string, unknown> = {}): Promise<
 const byNewest = (a: Comment, b: Comment) => b.created_at.localeCompare(a.created_at);
 
 export function usePeitho(): Peitho {
-  const [state, setState] = useState<State>({ loading: true, error: null, ws: null, ads: [], comments: [] });
+  const [state, setState] = useState<State>({ loading: true, error: null, ws: null, ads: [], comments: [], refreshedAt: null });
   const ref = useRef(state);
   ref.current = state;
   const busy = useRef(false);
@@ -73,7 +75,7 @@ export function usePeitho(): Peitho {
   // Boot: sign in anonymously, make sure the workspace exists, load, subscribe.
   useEffect(() => {
     if (!supabase) {
-      setState({ loading: false, error: null, ws: previewWorkspace(), ads: previewAds(), comments: previewComments() });
+      setState({ loading: false, error: null, ws: previewWorkspace(), ads: previewAds(), comments: previewComments(), refreshedAt: null });
       return;
     }
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -89,7 +91,7 @@ export function usePeitho(): Peitho {
         if (cancelled) return;
         setState((s) => ({ ...s, ws: boot.workspace, ads: boot.ads }));
         await loadComments(boot.workspace.id);
-        setState((s) => ({ ...s, loading: false }));
+        setState((s) => ({ ...s, loading: false, refreshedAt: Date.now() }));
         channel = supabase
           .channel("comments-" + boot.workspace.id)
           .on(
@@ -164,6 +166,29 @@ export function usePeitho(): Peitho {
       }
     }, 20000);
     return () => clearInterval(t);
+  }, [loadComments]);
+
+  // Refresh the dashboard every 30 s while it is on screen, and as soon as it comes back into view.
+  useEffect(() => {
+    if (!supabase) return;
+    const refresh = async () => {
+      const ws = ref.current.ws;
+      if (!ws || document.visibilityState !== "visible") return;
+      try {
+        const { data } = await supabase.from("ads").select("*").eq("workspace_id", ws.id).order("created_at");
+        if (data) setState((s) => ({ ...s, ads: data as Ad[] }));
+        await loadComments(ws.id);
+        setState((s) => ({ ...s, refreshedAt: Date.now() }));
+      } catch {
+        /* next tick retries */
+      }
+    };
+    const t = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [loadComments]);
 
   const simulate = useCallback(

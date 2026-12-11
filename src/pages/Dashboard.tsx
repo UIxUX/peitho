@@ -15,6 +15,9 @@ function ago(iso: string, now: number) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
+/** Deleted on Facebook or Instagram outside Peitho (Peitho's own deletions carry action "delete"). */
+const removedOnMeta = (c: Comment) => c.status === "deleted" && c.action === "none";
+
 function span(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 90) return `${s} s`;
@@ -78,7 +81,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
         replied,
         rate: win.length ? Math.round((replied / win.length) * 100) : 0,
         hidden: win.filter((c) => c.status === "hidden").length,
-        deleted: win.filter((c) => c.status === "deleted").length,
+        deleted: win.filter((c) => c.status === "deleted" && !removedOnMeta(c)).length,
         median: waits.length ? waits[Math.floor(waits.length / 2)] : null,
       },
     };
@@ -92,7 +95,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
           ? (c.risk_score ?? 0) >= 50
           : filter === "removed"
             ? c.status === "hidden" || c.status === "deleted"
-            : true,
+            : !removedOnMeta(c),
     )
     .slice(0, 40);
   const ad = p.ads.find((a) => a.source === "demo") ?? p.ads[0];
@@ -162,7 +165,10 @@ export default function Dashboard({ p }: { p: Peitho }) {
 
           <section className="card">
             <div className="row-head">
-              <h2>Recent comments</h2>
+              <h2>
+                Recent comments
+                {p.live && p.refreshedAt && <small className="fresh"> · updated {ago(new Date(p.refreshedAt).toISOString(), now)}, refreshes every 30 s</small>}
+              </h2>
               <div className="chips" role="tablist" aria-label="Filter comments">
                 {FILTERS.map((f) => (
                   <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? "chip on" : "chip"} onClick={() => setFilter(f.id)}>
@@ -175,7 +181,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
             <ul className="comments">
               {shown.length === 0 && <li className="empty">{real && filter === "all" ? "Listening to your live ads. New comments appear here within about 20 seconds." : "Nothing here."}</li>}
               {shown.map((c) => (
-                <Row key={c.id} c={c} p={p} now={now} adName={c.source === "meta" ? p.ads.find((a) => a.id === c.ad_id)?.name : undefined} />
+                <Row key={c.id} c={c} p={p} now={now} ad={c.source === "meta" ? p.ads.find((a) => a.id === c.ad_id) : undefined} />
               ))}
             </ul>
           </section>
@@ -187,7 +193,7 @@ export default function Dashboard({ p }: { p: Peitho }) {
   );
 }
 
-function Row({ c, p, now, adName }: { c: Comment; p: Peitho; now: number; adName?: string }) {
+function Row({ c, p, now, ad }: { c: Comment; p: Peitho; now: number; ad?: Ad }) {
   const [draft, setDraft] = useState<string | null>(null);
   const risk = riskLevel(c.risk_score);
   const text = draft ?? c.reply_text ?? "";
@@ -204,7 +210,12 @@ function Row({ c, p, now, adName }: { c: Comment; p: Peitho; now: number; adName
           <span>{ago(c.created_at, now)}</span>
           {c.category && <span className="tag">{c.category}</span>}
           {c.source === "meta" && <span className="tag">{c.platform}</span>}
-          {adName && <span className="tag ad-tag" title={adName}>{adName}</span>}
+          {ad && <span className="tag ad-tag" title={ad.name}>{ad.name}</span>}
+          {ad?.permalink && (
+            <a className="tag ad-link" href={ad.permalink} target="_blank" rel="noopener noreferrer" title={`Open this ad on ${ad.platform === "instagram" ? "Instagram" : "Facebook"}`}>
+              Open ad ↗
+            </a>
+          )}
         </div>
         <p className="msg">{c.message}</p>
         {c.risk_reason && <p className="reason">{c.risk_reason}</p>}
@@ -213,7 +224,8 @@ function Row({ c, p, now, adName }: { c: Comment; p: Peitho; now: number; adName
         {c.status === "failed" && <p className="state bad">Could not process: {c.error ?? "unknown error"}</p>}
         {c.status === "ignored" && <p className="state">No reply needed.</p>}
         {c.status === "hidden" && <p className="state">Hidden from the public{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}. The author and their friends still see it.</p>}
-        {c.status === "deleted" && <p className="state">Deleted{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}.</p>}
+        {removedOnMeta(c) && <p className="state">Removed on {c.platform === "instagram" ? "Instagram" : "Facebook"}, outside Peitho.</p>}
+        {c.status === "deleted" && !removedOnMeta(c) && <p className="state">Deleted{c.acted_at ? ` after ${span(Date.parse(c.acted_at) - Date.parse(c.created_at))}` : ""}.</p>}
         {c.status === "scheduled" && c.action !== "reply" && (
           <p className="state think">
             {c.action === "delete" ? "Deleting" : "Hiding"} {countdown(c.scheduled_for, now)}

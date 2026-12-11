@@ -142,6 +142,9 @@ button:disabled { cursor: default; opacity: 0.5; }
 .hint { color: var(--muted); font-size: 13.5px; }
 .row-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .ad-tag { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-link { text-decoration: none; background: var(--indigo, #5a4fb0); color: #fff !important; transition: background 0.2s; }
+.ad-link:hover, .ad-link:focus-visible { background: var(--indigo-deep, #3d3487); }
+.fresh { font-size: 13px; font-weight: 400; color: var(--muted, #7a7596); letter-spacing: 0; }
 
 /* ---------- buttons, chips, forms ---------- */
 .btn { background: var(--indigo); color: #fff; border: 0; border-radius: 13px; padding: 11px 20px; font-weight: 500; transition: transform 0.15s, box-shadow 0.2s, background 0.2s; box-shadow: 0 12px 24px -12px rgba(61, 52, 135, 0.8); }
