@@ -53,17 +53,17 @@ export default function Knowledge({ p }: { p: Peitho }) {
             <label>
               <span>Product facts</span>
               <small>Features, prices, platforms, limits, support contact. If a fact is not here, Peitho says it does not know.</small>
-              <textarea value={form.kb_product} onChange={set("kb_product")} rows={14} />
+              <textarea value={form.kb_product} onChange={set("kb_product")} maxLength={12000} rows={14} />
             </label>
             <label>
               <span>Voice</span>
               <small>How replies should sound.</small>
-              <textarea value={form.kb_voice} onChange={set("kb_voice")} rows={5} />
+              <textarea value={form.kb_voice} onChange={set("kb_voice")} maxLength={3000} rows={5} />
             </label>
             <label>
               <span>Rules</span>
               <small>What Peitho must always or never do.</small>
-              <textarea value={form.kb_rules} onChange={set("kb_rules")} rows={6} />
+              <textarea value={form.kb_rules} onChange={set("kb_rules")} maxLength={4000} rows={6} />
             </label>
             <label>
               <span>Signature (optional)</span>

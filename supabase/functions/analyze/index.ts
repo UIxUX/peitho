@@ -3,7 +3,11 @@
 import { admin, HttpError, json, requireWorkspace, serve } from "../_shared/core.ts";
 import { processComment } from "../_shared/pipeline.ts";
 
-const HOURLY_LIMIT = 40; // per workspace, so a public demo cannot run up the OpenAI bill
+// The demo is open to anyone, so it is fenced three ways: per visitor per hour, per visitor
+// per day, and one ceiling for all visitors together. Real ad comments are budgeted separately.
+const HOURLY_LIMIT = 15;
+const DAILY_LIMIT = 40;
+const GLOBAL_DAILY_LIMIT = 600;
 
 serve(async (req) => {
   const db = admin();
@@ -16,14 +20,22 @@ serve(async (req) => {
   const { data: ad } = await db.from("ads").select("*").eq("id", body.ad_id).eq("workspace_id", ws.id).maybeSingle();
   if (!ad) throw new HttpError(404, "Ad not found.");
 
-  const since = new Date(Date.now() - 3600000).toISOString();
-  const { count } = await db
-    .from("comments")
-    .select("id", { count: "exact", head: true })
-    .eq("workspace_id", ws.id)
-    .eq("source", "demo")
-    .gte("created_at", since);
-  if ((count ?? 0) >= HOURLY_LIMIT) throw new HttpError(429, "Demo limit reached for this hour. Try again later.");
+  // Seeded history is back-dated before the workspace existed, so it never counts here.
+  const made = (sinceMs: number) =>
+    db
+      .from("comments")
+      .select("id", { count: "exact", head: true })
+      .eq("workspace_id", ws.id)
+      .eq("source", "demo")
+      .gte("created_at", new Date(Math.max(Date.now() - sinceMs, Date.parse(ws.created_at))).toISOString());
+  const [{ count: hour }, { count: day }] = await Promise.all([made(3600000), made(86400000)]);
+  if ((hour ?? 0) >= HOURLY_LIMIT) throw new HttpError(429, "Demo limit reached for this hour. Try again later.");
+  if ((day ?? 0) >= DAILY_LIMIT) throw new HttpError(429, "Demo limit reached for today. Try again tomorrow.");
+
+  // One shared ceiling for the whole public demo. The counter is atomic in Postgres.
+  const { data: slot, error: slotError } = await db.rpc("peitho_demo_slot", { cap: GLOBAL_DAILY_LIMIT });
+  if (slotError) console.error("demo ceiling unavailable", slotError.message);
+  else if (slot === false) throw new HttpError(429, "The public demo has reached today's limit. Try again tomorrow.");
 
   const { data: row, error } = await db
     .from("comments")

@@ -8,6 +8,15 @@ import { processComment } from "../_shared/pipeline.ts";
 const appId = () => Deno.env.get("META_APP_ID");
 const appSecret = () => Deno.env.get("META_APP_SECRET");
 const MAX_NEW_PER_RUN = 12;
+const MAX_NEW_PER_HOUR = 120; // a comment flood on an ad cannot turn into an OpenAI bill
+
+/** Facebook may only send people back to the app itself. */
+const RETURN_TO = (Deno.env.get("APP_URLS") ?? "https://peitho-tau.vercel.app/").split(",").map((u) => u.trim());
+function returnAddress(value: unknown): string {
+  const uri = String(value ?? "");
+  if (!RETURN_TO.includes(uri)) throw new HttpError(400, "Sign-in can only be started from the Peitho site.");
+  return uri;
+}
 const MAX_AGE_MS = 7 * 86400000;
 
 async function status(db: SupabaseClient, ws: Row, extra: Row = {}) {
@@ -98,10 +107,16 @@ async function sync(db: SupabaseClient, ws: Row, conn: Row) {
     const ids = fresh.map((f) => f.row.meta_comment_id);
     const { data: known } = ids.length ? await db.from("comments").select("meta_comment_id").eq("workspace_id", ws.id).in("meta_comment_id", ids) : { data: [] };
     const seen = new Set((known ?? []).map((k) => k.meta_comment_id));
+    const { count: lastHour } = await db
+      .from("comments")
+      .select("id", { count: "exact", head: true })
+      .eq("workspace_id", ws.id)
+      .eq("source", "meta")
+      .gte("created_at", new Date(Date.now() - 3600000).toISOString());
     const todo = fresh
       .filter((f) => !seen.has(f.row.meta_comment_id))
       .sort((a, b) => b.row.created_at.localeCompare(a.row.created_at))
-      .slice(0, MAX_NEW_PER_RUN);
+      .slice(0, Math.max(0, Math.min(MAX_NEW_PER_RUN, MAX_NEW_PER_HOUR - (lastHour ?? 0))));
 
     for (const f of todo) {
       const { data: row, error } = await db.from("comments").insert(f.row).select("*").single();
@@ -138,9 +153,10 @@ serve(async (req) => {
 
     case "login_url": {
       if (!appId() || !appSecret()) return status(db, ws);
+      const redirect = returnAddress(body.redirect_uri);
       const state = crypto.randomUUID();
       await db.from("oauth_states").insert({ state, workspace_id: ws.id });
-      return status(db, ws, { url: dialogUrl(appId()!, String(body.redirect_uri), state) });
+      return status(db, ws, { url: dialogUrl(appId()!, redirect, state) });
     }
 
     case "exchange": {
@@ -148,7 +164,7 @@ serve(async (req) => {
       const { data: st } = await db.from("oauth_states").delete().eq("state", String(body.state)).eq("workspace_id", ws.id).select("*").maybeSingle();
       if (!st || Date.now() - Date.parse(st.created_at) > 15 * 60000) throw new HttpError(400, "That sign-in link expired. Please connect again.");
 
-      const token = await exchangeCode(appId()!, appSecret()!, String(body.redirect_uri), String(body.code));
+      const token = await exchangeCode(appId()!, appSecret()!, returnAddress(body.redirect_uri), String(body.code));
       const [me, pages, accounts] = await Promise.all([
         graph("me", token.access_token, { fields: "id,name" }),
         graph("me/accounts", token.access_token, { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100" }),

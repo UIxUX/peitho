@@ -62,7 +62,7 @@ export default function Autopilot({ p }: { p: Peitho }) {
               </label>
               <label>
                 <span>Time zone</span>
-                <input defaultValue={ws.timezone} onBlur={(e) => save({ timezone: e.target.value.trim() || "UTC" })} />
+                <input defaultValue={ws.timezone} maxLength={64} onBlur={(e) => save({ timezone: e.target.value.trim() || "UTC" })} />
               </label>
               <label>
                 <span>Most replies per hour</span>
